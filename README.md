@@ -10,6 +10,7 @@ AeroHop 2060 is a 2D side-view, one-button endless car jumper set in 2060 with a
 | [Design Summary](aerohop-2060-design-summary.md) | AH2060-DESIGN-01 | Full vision & post-v1.0 roadmap | Design baseline |
 | [Issues](issues/) | AH2060-V1-ISSUES | v1.0 task breakdown (`#1`–`#14`) | Individual issue files |
 | [MIT Licence](LICENSE) | LICENSE | Project licence & warranty disclaimer | MIT |
+| [Privacy Policy](PRIVACY.md) | PRIVACY | Offline-only privacy & local storage policy | Offline / no data sent |
 | [Third-Party Licences](THIRD_PARTY_LICENSES.md) | THIRD-PARTY | `raylib` and bundled dependency notices | zlib/libpng |
 
 ## Goals (v1.0)
@@ -106,6 +107,7 @@ make
 aerohop-2060/
 ├── README.md
 ├── LICENSE                           # MIT Licence
+├── PRIVACY.md                        # Offline privacy & local storage policy
 ├── THIRD_PARTY_LICENSES.md           # raylib & bundled dependency notices
 ├── aerohop-2060-design-summary.md   # Full game design document
 ├── Makefile                          # Windows, Linux, Web build & test targets
@@ -133,18 +135,19 @@ aerohop-2060/
 
 | Action | Desktop | Mobile / Touch |
 | --- | --- | --- |
+| Menu / Shop / Settings Navigation | `TAB` / `SHIFT+TAB` or Arrow keys to move focus; `ENTER` / `SPACE` to activate; `ESC` / `BACKSPACE` to go back | Tap buttons directly |
 | Start / Restart | Click **START**, `SPACE`, or `ENTER` | Tap **START** |
-| Open / Close Shop | Click **SHOP**; click **BACK TO ROAD**, `ESC`, or `BACKSPACE` | Tap **SHOP** / **BACK TO ROAD** |
+| Open / Close Shop | Focus **SHOP** + `ENTER`/`SPACE` (or click); `BACK TO ROAD`, `ESC`, or `BACKSPACE` to close | Tap **SHOP** / **BACK TO ROAD** |
 | Jump / Double Jump | Hold `SPACE`, `UP`, or Left Mouse (tap again in mid-air once unlocked) | Hold / tap again in mid-air |
 | Nitro Boost (when charged) | Press `SHIFT`, `N`, Right Mouse, or click HUD **NITRO** button | Tap HUD **NITRO** button |
-| Auto Revive / Auto Nitro | Click **AUTO REVIVE** / **AUTO NITRO** in Menu, Breakdown, or Shop | Tap either toggle button |
-| Settings (Audio & Data) | Click **SETTINGS** to toggle Music / Sound Effects or use **DELETE LOCAL SAVE** (2-step reset; `ESC` / `BACKSPACE` to close) | Tap **SETTINGS** / **BACK** |
+| Auto Revive / Auto Nitro | Focus + `ENTER`/`SPACE` (or click) in Menu, Breakdown, or Shop | Tap either toggle button |
+| Settings (Audio & Data) | Focus **SETTINGS** + `ENTER`/`SPACE` (or click); toggle Music / Sound Effects or use **DELETE LOCAL SAVE** (2-step reset; `ESC` / `BACKSPACE` to close) | Tap **SETTINGS** / **BACK** |
 | First-Launch Age Prompt | Type digits, `BACKSPACE`, arrow keys, `ENTER` | Tap `-5`/`-1`/`+1`/`+5`, **CONTINUE** |
 | Skip Chest Wheelspin | `SPACE` or `ENTER` while spinning | Tap the prize reel |
 
 ## Privacy & Offline Design
 
-AeroHop 2060 runs **100% offline**:
+AeroHop 2060 runs **100% offline** (see [PRIVACY.md](PRIVACY.md) for the full policy):
 - Zero network requests, accounts, analytics, telemetry, ads, or real-money purchases.
 - All progress—including the first-launch age prompt—is stored exclusively on your own device in local `save.dat`.
 - You can erase all local data at any time via **SETTINGS -> DELETE LOCAL SAVE** (two-step confirmation) or by deleting `save.dat`.

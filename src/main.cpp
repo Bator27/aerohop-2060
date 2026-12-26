@@ -82,6 +82,12 @@ struct AppContext {
     float wheel_win_flash = 0.0f;
     float revive_banner_timer = 0.0f;
     bool settings_reset_confirm = false;
+    int menu_focus = 0;
+    int shop_focus = 0;
+    int settings_focus = 0;
+    bool kb_nav_active = false;
+    Vector2 last_mouse_pos{0.0f, 0.0f};
+    bool mouse_pos_init = false;
     AudioSystem audio{};
     std::uint32_t fx_seed = 0x2060A5A5u;
     std::vector<Particle> particles;
@@ -1258,7 +1264,7 @@ void draw_settings_toggle_row(Rectangle row, const char* title, const char* subt
                        pill.x + pill.width * 0.5f, pill.y + 9.0f, 18, RAYWHITE);
 }
 
-void draw_settings_overlay(const GameState& g, Vector2 hover_v) {
+void draw_settings_overlay(const GameState& g, Vector2 hover_v, int kb_focus) {
     DrawRectangleRec(Rectangle{0.0f, 0.0f, VIRTUAL_W, VIRTUAL_H}, Color{10, 5, 24, 168});
 
     const Rectangle card{220.0f, 68.0f, 520.0f, 412.0f};
@@ -1269,13 +1275,15 @@ void draw_settings_overlay(const GameState& g, Vector2 hover_v) {
     draw_centered_text("SETTINGS", VIRTUAL_W * 0.5f, 86.0f, 38, Color{255, 218, 86, 255});
     draw_centered_text("AUDIO & SAVE DATA", VIRTUAL_W * 0.5f, 130.0f, 18, Color{72, 244, 255, 255});
 
+    const bool music_hi = point_in_rect(hover_v, settings_music_row_rect()) || kb_focus == 0;
+    const bool sfx_hi = point_in_rect(hover_v, settings_sfx_row_rect()) || kb_focus == 1;
     draw_settings_toggle_row(settings_music_row_rect(), "MUSIC", "2060 Synthwave Soundtrack",
-                             g.profile.music_muted, point_in_rect(hover_v, settings_music_row_rect()));
+                             g.profile.music_muted, music_hi);
     draw_settings_toggle_row(settings_sfx_row_rect(), "SOUND EFFECTS", "Engine, Jumps, Crashes, UI",
-                             g.profile.sfx_muted, point_in_rect(hover_v, settings_sfx_row_rect()));
+                             g.profile.sfx_muted, sfx_hi);
 
     const Rectangle rrow = settings_reset_row_rect();
-    const bool rhover = point_in_rect(hover_v, rrow);
+    const bool rhover = point_in_rect(hover_v, rrow) || kb_focus == 2;
     if (!g_app.settings_reset_confirm) {
         DrawRectangleRounded(rrow, 0.16f, 6, rhover ? Color{52, 24, 46, 255} : Color{36, 18, 38, 255});
         DrawRectangleRoundedLinesEx(rrow, 0.16f, 6, rhover ? 2.5f : 1.8f,
@@ -1289,9 +1297,10 @@ void draw_settings_overlay(const GameState& g, Vector2 hover_v) {
         draw_centered_text("RESET", pill.x + pill.width * 0.5f, pill.y + 9.0f, 17, RAYWHITE);
     } else {
         DrawRectangleRounded(rrow, 0.16f, 6, Color{82, 22, 38, 255});
-        DrawRectangleRoundedLinesEx(rrow, 0.16f, 6, 2.5f, Color{255, 96, 96, 255});
+        DrawRectangleRoundedLinesEx(rrow, 0.16f, 6, rhover ? 3.0f : 2.5f,
+                                    rhover ? Color{255, 236, 120, 255} : Color{255, 96, 96, 255});
         DrawText("CONFIRM RESET?", static_cast<int>(rrow.x + 20.0f), static_cast<int>(rrow.y + 11.0f), 20, Color{255, 236, 132, 255});
-        DrawText("Click again to erase all local data", static_cast<int>(rrow.x + 20.0f), static_cast<int>(rrow.y + 36.0f), 14,
+        DrawText("Activate again to erase all local data", static_cast<int>(rrow.x + 20.0f), static_cast<int>(rrow.y + 36.0f), 14,
                  Color{255, 208, 214, 235});
         const Rectangle pill{rrow.x + rrow.width - 122.0f, rrow.y + 13.0f, 102.0f, 36.0f};
         DrawRectangleRounded(pill, 0.32f, 6, Color{208, 36, 58, 255});
@@ -1299,9 +1308,10 @@ void draw_settings_overlay(const GameState& g, Vector2 hover_v) {
         draw_centered_text("CONFIRM", pill.x + pill.width * 0.5f, pill.y + 9.0f, 16, RAYWHITE);
     }
 
+    const bool back_hi = point_in_rect(hover_v, settings_back_rect()) || kb_focus == 3;
     draw_menu_button(settings_back_rect(), "BACK",
                      Color{74, 34, 96, 255}, Color{112, 54, 142, 255},
-                     Color{255, 198, 48, 255}, point_in_rect(hover_v, settings_back_rect()), 26);
+                     Color{255, 198, 48, 255}, back_hi, 26);
 }
 
 void draw_saloon_overlay(const GameState& g, bool start_hovered, bool shop_hovered,
@@ -1571,7 +1581,7 @@ void draw_age_prompt_overlay(int age_value, Vector2 hover_v) {
         DrawRectangleRoundedLinesEx(cbtn, 0.22f, 8, 1.5f, Color{128, 92, 134, 170});
         draw_centered_text("ENTER AGE", cbtn.x + cbtn.width * 0.5f, cbtn.y + 18.0f, 24, Color{168, 146, 182, 210});
     }
-    draw_centered_text("Stored locally on your device only. No data is sent.",
+    draw_centered_text("Local profile only (never sent online). Erase anytime in Settings.",
                        VIRTUAL_W * 0.5f, 422.0f, 13, Color{164, 186, 218, 225});
 }
 
@@ -1908,15 +1918,17 @@ void draw_shop_screen(const GameState& g, bool buy_hovered, bool jump_buy_hovere
                                      const std::string& price_str, bool owned_or_max, bool can_afford,
                                      bool hovered, Color accent) {
         if (owned_or_max) {
-            DrawRectangleRounded(btn, 0.22f, 8, Color{42, 34, 62, 255});
-            DrawRectangleRoundedLinesEx(btn, 0.22f, 8, 1.6f, Color{255, 206, 68, 245});
+            DrawRectangleRounded(btn, 0.22f, 8, hovered ? Color{58, 48, 86, 255} : Color{42, 34, 62, 255});
+            DrawRectangleRoundedLinesEx(btn, 0.22f, 8, hovered ? 3.0f : 1.6f,
+                                        hovered ? Color{255, 236, 120, 255} : Color{255, 206, 68, 245});
             draw_centered_text(owned_lbl, btn.x + btn.width * 0.5f, btn.y + 10.0f, 14, Color{255, 206, 68, 255});
         } else if (can_afford) {
             draw_menu_button(btn, buy_lbl, Color{28, 168, 118, 255}, Color{48, 214, 154, 255}, accent, hovered, 16);
         } else {
             const std::string need_lbl = "NEED " + price_str;
-            DrawRectangleRounded(btn, 0.22f, 8, Color{48, 34, 58, 215});
-            DrawRectangleRoundedLinesEx(btn, 0.22f, 8, 1.4f, Color{128, 92, 134, 170});
+            DrawRectangleRounded(btn, 0.22f, 8, hovered ? Color{68, 48, 82, 235} : Color{48, 34, 58, 215});
+            DrawRectangleRoundedLinesEx(btn, 0.22f, 8, hovered ? 3.0f : 1.4f,
+                                        hovered ? Color{255, 236, 120, 255} : Color{128, 92, 134, 170});
             draw_centered_text(need_lbl.c_str(), btn.x + btn.width * 0.5f, btn.y + 10.0f, 13, Color{168, 146, 182, 210});
         }
     };
@@ -2080,29 +2092,29 @@ void update_and_draw_frame() {
     const bool mouse_held = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     const bool key_jump_pressed = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_UP);
     const bool key_jump_held = IsKeyDown(KEY_SPACE) || IsKeyDown(KEY_UP);
-    const bool key_start_pressed = key_jump_pressed || IsKeyPressed(KEY_ENTER);
+    const bool key_activate = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER);
+    const bool shift_held = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    const bool tab_next = IsKeyPressed(KEY_TAB) && !shift_held;
+    const bool tab_prev = IsKeyPressed(KEY_TAB) && shift_held;
 
-    const Vector2 hover_ptr = touch_count > 0 ? GetTouchPosition(0) : GetMousePosition();
+    const Vector2 cur_mouse = GetMousePosition();
+    if (!g_app.mouse_pos_init) {
+        g_app.last_mouse_pos = cur_mouse;
+        g_app.mouse_pos_init = true;
+    } else if (std::fabs(cur_mouse.x - g_app.last_mouse_pos.x) > 1.5f ||
+               std::fabs(cur_mouse.y - g_app.last_mouse_pos.y) > 1.5f) {
+        g_app.kb_nav_active = false;
+        g_app.last_mouse_pos = cur_mouse;
+    }
+
+    const Vector2 hover_ptr = touch_count > 0 ? GetTouchPosition(0) : cur_mouse;
     const Vector2 hover_v = screen_to_virtual(hover_ptr, dest);
-    const bool in_menu = (g_app.game.phase == GamePhase::SaloonStart || g_app.game.phase == GamePhase::Broken);
-    const bool in_shop = (g_app.game.phase == GamePhase::Shop);
-    const bool start_hovered = in_menu && point_in_rect(hover_v, start_button_rect());
-    const bool shop_hovered = in_menu && point_in_rect(hover_v, shop_button_rect());
-    const bool auto_revive_hovered = in_menu && point_in_rect(hover_v, auto_revive_button_rect());
-    const bool auto_nitro_hovered = in_menu && point_in_rect(hover_v, auto_nitro_button_rect());
-    const bool settings_hovered = in_menu && point_in_rect(hover_v, settings_button_rect());
-    const bool buy_hovered = in_shop && point_in_rect(hover_v, buy_button_rect());
-    const bool jump_buy_hovered = in_shop && point_in_rect(hover_v, jump_buy_button_rect());
-    const bool armor_buy_hovered = in_shop && point_in_rect(hover_v, armor_buy_button_rect());
-    const bool engine_buy_hovered = in_shop && point_in_rect(hover_v, engine_buy_button_rect());
-    const bool revive_buy_hovered = in_shop && point_in_rect(hover_v, revive_buy_button_rect());
-    const bool nitro_buy_hovered = in_shop && point_in_rect(hover_v, nitro_buy_button_rect());
-    const bool shop_auto_revive_hovered = in_shop && point_in_rect(hover_v, shop_auto_revive_button_rect());
-    const bool shop_auto_nitro_hovered = in_shop && point_in_rect(hover_v, shop_auto_nitro_button_rect());
-    const bool back_hovered = in_shop && point_in_rect(hover_v, back_button_rect());
 
     const bool any_pointer_pressed = touch_pressed || mouse_pressed;
     const bool any_held = touch_held || mouse_held || key_jump_held;
+    if (any_pointer_pressed) {
+        g_app.kb_nav_active = false;
+    }
 
     if (g_app.dj_burst_timer > 0.0f) {
         g_app.dj_burst_timer = std::max(0.0f, g_app.dj_burst_timer - dt);
@@ -2179,47 +2191,92 @@ void update_and_draw_frame() {
         if (confirm_age && set_player_age(g_app.game.profile, g_app.age_input)) {
             save_profile(SAVE_PATH, g_app.game.profile);
             g_app.audio.play(SfxId::UiClick, 0.38f);
+            g_app.menu_focus = 0;
             g_app.game.phase = GamePhase::SaloonStart;
         }
     } else if (g_app.game.phase == GamePhase::Settings) {
+        if (IsKeyPressed(KEY_DOWN) || tab_next) {
+            g_app.settings_focus = (g_app.settings_focus + 1) % 4;
+            g_app.kb_nav_active = true;
+            if (g_app.settings_focus != 2) {
+                g_app.settings_reset_confirm = false;
+            }
+            g_app.audio.play(SfxId::UiClick, 0.24f);
+        } else if (IsKeyPressed(KEY_UP) || tab_prev) {
+            g_app.settings_focus = (g_app.settings_focus + 3) % 4;
+            g_app.kb_nav_active = true;
+            if (g_app.settings_focus != 2) {
+                g_app.settings_reset_confirm = false;
+            }
+            g_app.audio.play(SfxId::UiClick, 0.24f);
+        }
+
+        int settings_action = -1;
         bool leave_settings = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE);
         if (any_pointer_pressed) {
             const Vector2 ptr = touch_pressed ? GetTouchPosition(0) : GetMousePosition();
             const Vector2 pv = screen_to_virtual(ptr, dest);
             if (point_in_rect(pv, settings_music_row_rect())) {
-                g_app.settings_reset_confirm = false;
-                g_app.game.profile.music_muted = !g_app.game.profile.music_muted;
-                g_app.audio.set_audio_settings(g_app.game.profile.music_muted, g_app.game.profile.sfx_muted);
-                save_profile(SAVE_PATH, g_app.game.profile);
-                g_app.audio.play(SfxId::UiClick, 0.32f);
+                settings_action = 0;
             } else if (point_in_rect(pv, settings_sfx_row_rect())) {
-                g_app.settings_reset_confirm = false;
-                g_app.game.profile.sfx_muted = !g_app.game.profile.sfx_muted;
-                g_app.audio.set_audio_settings(g_app.game.profile.music_muted, g_app.game.profile.sfx_muted);
-                save_profile(SAVE_PATH, g_app.game.profile);
-                g_app.audio.play(SfxId::UiClick, 0.32f);
+                settings_action = 1;
             } else if (point_in_rect(pv, settings_reset_row_rect())) {
-                if (!g_app.settings_reset_confirm) {
-                    g_app.settings_reset_confirm = true;
-                    g_app.audio.play(SfxId::UiClick, 0.32f);
-                } else {
-                    delete_profile_file(SAVE_PATH);
-                    init_game(g_app.game, Profile{}, static_cast<std::uint32_t>(std::time(nullptr)) ^ 2060U);
-                    g_app.audio.set_audio_settings(false, false);
-                    g_app.settings_reset_confirm = false;
-                    g_app.age_input = 18;
-                    g_app.age_typed = false;
-                    g_app.wheel_active = false;
-                    g_app.wheel_finished = false;
-                    g_app.wheel_win_flash = 0.0f;
-                    g_app.revive_banner_timer = 0.0f;
-                    g_app.particles.clear();
-                    SetExitKey(KEY_ESCAPE);
-                    g_app.audio.play(SfxId::UiClick, 0.38f);
-                }
+                settings_action = 2;
             } else if (point_in_rect(pv, settings_back_rect())) {
-                leave_settings = true;
+                settings_action = 3;
             }
+        } else if (key_activate) {
+            g_app.kb_nav_active = true;
+            settings_action = g_app.settings_focus;
+        } else if ((IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT)) &&
+                   (g_app.settings_focus == 0 || g_app.settings_focus == 1)) {
+            g_app.kb_nav_active = true;
+            settings_action = g_app.settings_focus;
+        }
+
+        switch (settings_action) {
+        case 0:
+            g_app.settings_reset_confirm = false;
+            g_app.game.profile.music_muted = !g_app.game.profile.music_muted;
+            g_app.audio.set_audio_settings(g_app.game.profile.music_muted, g_app.game.profile.sfx_muted);
+            save_profile(SAVE_PATH, g_app.game.profile);
+            g_app.audio.play(SfxId::UiClick, 0.32f);
+            break;
+        case 1:
+            g_app.settings_reset_confirm = false;
+            g_app.game.profile.sfx_muted = !g_app.game.profile.sfx_muted;
+            g_app.audio.set_audio_settings(g_app.game.profile.music_muted, g_app.game.profile.sfx_muted);
+            save_profile(SAVE_PATH, g_app.game.profile);
+            g_app.audio.play(SfxId::UiClick, 0.32f);
+            break;
+        case 2:
+            if (!g_app.settings_reset_confirm) {
+                g_app.settings_reset_confirm = true;
+                g_app.audio.play(SfxId::UiClick, 0.32f);
+            } else {
+                delete_profile_file(SAVE_PATH);
+                init_game(g_app.game, Profile{}, static_cast<std::uint32_t>(std::time(nullptr)) ^ 2060U);
+                g_app.audio.set_audio_settings(false, false);
+                g_app.settings_reset_confirm = false;
+                g_app.age_input = 18;
+                g_app.age_typed = false;
+                g_app.wheel_active = false;
+                g_app.wheel_finished = false;
+                g_app.wheel_win_flash = 0.0f;
+                g_app.revive_banner_timer = 0.0f;
+                g_app.menu_focus = 0;
+                g_app.shop_focus = 0;
+                g_app.settings_focus = 0;
+                g_app.particles.clear();
+                SetExitKey(KEY_ESCAPE);
+                g_app.audio.play(SfxId::UiClick, 0.38f);
+            }
+            break;
+        case 3:
+            leave_settings = true;
+            break;
+        default:
+            break;
         }
         if (leave_settings) {
             g_app.settings_reset_confirm = false;
@@ -2229,69 +2286,115 @@ void update_and_draw_frame() {
         }
     } else if (g_app.game.phase == GamePhase::Shop) {
         update_particles(dt, true);
+        if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_RIGHT) || tab_next) {
+            g_app.shop_focus = (g_app.shop_focus + 1) % 9;
+            g_app.kb_nav_active = true;
+            g_app.audio.play(SfxId::UiClick, 0.24f);
+        } else if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_LEFT) || tab_prev) {
+            g_app.shop_focus = (g_app.shop_focus + 8) % 9;
+            g_app.kb_nav_active = true;
+            g_app.audio.play(SfxId::UiClick, 0.24f);
+        }
+
+        int shop_action = -1;
         bool leave_shop = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE);
         if (any_pointer_pressed) {
             const Vector2 ptr = touch_pressed ? GetTouchPosition(0) : GetMousePosition();
             const Vector2 pv = screen_to_virtual(ptr, dest);
             if (point_in_rect(pv, buy_button_rect())) {
-                if (buy_double_jump(g_app.game.profile)) {
-                    save_profile(SAVE_PATH, g_app.game.profile);
-                    spawn_shop_weld_sparks();
-                    g_app.audio.play(SfxId::ShopInstall, 0.50f);
-                } else {
-                    g_app.audio.play(SfxId::ShopDenied, 0.38f);
-                }
+                shop_action = 0;
             } else if (point_in_rect(pv, jump_buy_button_rect())) {
-                if (buy_jump_upgrade(g_app.game.profile)) {
-                    save_profile(SAVE_PATH, g_app.game.profile);
-                    spawn_shop_weld_sparks();
-                    g_app.audio.play(SfxId::ShopInstall, 0.50f);
-                } else {
-                    g_app.audio.play(SfxId::ShopDenied, 0.38f);
-                }
+                shop_action = 1;
             } else if (point_in_rect(pv, armor_buy_button_rect())) {
-                if (buy_armor_upgrade(g_app.game.profile)) {
-                    save_profile(SAVE_PATH, g_app.game.profile);
-                    spawn_shop_weld_sparks();
-                    g_app.audio.play(SfxId::ShopInstall, 0.50f);
-                } else {
-                    g_app.audio.play(SfxId::ShopDenied, 0.38f);
-                }
+                shop_action = 2;
             } else if (point_in_rect(pv, engine_buy_button_rect())) {
-                if (buy_engine_upgrade(g_app.game.profile)) {
-                    save_profile(SAVE_PATH, g_app.game.profile);
-                    spawn_shop_weld_sparks();
-                    g_app.audio.play(SfxId::ShopInstall, 0.50f);
-                } else {
-                    g_app.audio.play(SfxId::ShopDenied, 0.38f);
-                }
+                shop_action = 3;
             } else if (point_in_rect(pv, revive_buy_button_rect())) {
-                if (buy_revive_token(g_app.game.profile)) {
-                    save_profile(SAVE_PATH, g_app.game.profile);
-                    spawn_shop_weld_sparks();
-                    g_app.audio.play(SfxId::ShopInstall, 0.50f);
-                } else {
-                    g_app.audio.play(SfxId::ShopDenied, 0.38f);
-                }
+                shop_action = 4;
             } else if (point_in_rect(pv, nitro_buy_button_rect())) {
-                if (buy_nitro_pack(g_app.game.profile)) {
-                    save_profile(SAVE_PATH, g_app.game.profile);
-                    spawn_shop_weld_sparks();
-                    g_app.audio.play(SfxId::ShopInstall, 0.50f);
-                } else {
-                    g_app.audio.play(SfxId::ShopDenied, 0.38f);
-                }
+                shop_action = 5;
             } else if (point_in_rect(pv, shop_auto_revive_button_rect())) {
-                g_app.game.profile.auto_buy_revive = !g_app.game.profile.auto_buy_revive;
-                save_profile(SAVE_PATH, g_app.game.profile);
-                g_app.audio.play(SfxId::UiClick, 0.32f);
+                shop_action = 6;
             } else if (point_in_rect(pv, shop_auto_nitro_button_rect())) {
-                g_app.game.profile.auto_buy_nitro = !g_app.game.profile.auto_buy_nitro;
-                save_profile(SAVE_PATH, g_app.game.profile);
-                g_app.audio.play(SfxId::UiClick, 0.32f);
+                shop_action = 7;
             } else if (point_in_rect(pv, back_button_rect())) {
-                leave_shop = true;
+                shop_action = 8;
             }
+        } else if (key_activate) {
+            g_app.kb_nav_active = true;
+            shop_action = g_app.shop_focus;
+        }
+
+        switch (shop_action) {
+        case 0:
+            if (buy_double_jump(g_app.game.profile)) {
+                save_profile(SAVE_PATH, g_app.game.profile);
+                spawn_shop_weld_sparks();
+                g_app.audio.play(SfxId::ShopInstall, 0.50f);
+            } else {
+                g_app.audio.play(SfxId::ShopDenied, 0.38f);
+            }
+            break;
+        case 1:
+            if (buy_jump_upgrade(g_app.game.profile)) {
+                save_profile(SAVE_PATH, g_app.game.profile);
+                spawn_shop_weld_sparks();
+                g_app.audio.play(SfxId::ShopInstall, 0.50f);
+            } else {
+                g_app.audio.play(SfxId::ShopDenied, 0.38f);
+            }
+            break;
+        case 2:
+            if (buy_armor_upgrade(g_app.game.profile)) {
+                save_profile(SAVE_PATH, g_app.game.profile);
+                spawn_shop_weld_sparks();
+                g_app.audio.play(SfxId::ShopInstall, 0.50f);
+            } else {
+                g_app.audio.play(SfxId::ShopDenied, 0.38f);
+            }
+            break;
+        case 3:
+            if (buy_engine_upgrade(g_app.game.profile)) {
+                save_profile(SAVE_PATH, g_app.game.profile);
+                spawn_shop_weld_sparks();
+                g_app.audio.play(SfxId::ShopInstall, 0.50f);
+            } else {
+                g_app.audio.play(SfxId::ShopDenied, 0.38f);
+            }
+            break;
+        case 4:
+            if (buy_revive_token(g_app.game.profile)) {
+                save_profile(SAVE_PATH, g_app.game.profile);
+                spawn_shop_weld_sparks();
+                g_app.audio.play(SfxId::ShopInstall, 0.50f);
+            } else {
+                g_app.audio.play(SfxId::ShopDenied, 0.38f);
+            }
+            break;
+        case 5:
+            if (buy_nitro_pack(g_app.game.profile)) {
+                save_profile(SAVE_PATH, g_app.game.profile);
+                spawn_shop_weld_sparks();
+                g_app.audio.play(SfxId::ShopInstall, 0.50f);
+            } else {
+                g_app.audio.play(SfxId::ShopDenied, 0.38f);
+            }
+            break;
+        case 6:
+            g_app.game.profile.auto_buy_revive = !g_app.game.profile.auto_buy_revive;
+            save_profile(SAVE_PATH, g_app.game.profile);
+            g_app.audio.play(SfxId::UiClick, 0.32f);
+            break;
+        case 7:
+            g_app.game.profile.auto_buy_nitro = !g_app.game.profile.auto_buy_nitro;
+            save_profile(SAVE_PATH, g_app.game.profile);
+            g_app.audio.play(SfxId::UiClick, 0.32f);
+            break;
+        case 8:
+            leave_shop = true;
+            break;
+        default:
+            break;
         }
         if (leave_shop) {
             g_app.audio.play(SfxId::UiClick, 0.32f);
@@ -2323,7 +2426,7 @@ void update_and_draw_frame() {
                             reel_clicked = true;
                         }
                     }
-                    if (key_start_pressed || reel_clicked) {
+                    if (key_activate || IsKeyPressed(KEY_UP) || reel_clicked) {
                         finish_wheelspin();
                         skip_consumed = true;
                     }
@@ -2331,37 +2434,59 @@ void update_and_draw_frame() {
             }
         }
 
-        bool start_clicked = false;
-        bool shop_clicked = false;
-        bool auto_revive_clicked = false;
-        bool auto_nitro_clicked = false;
-        bool settings_clicked = false;
+        if (!g_app.wheel_active) {
+            if (tab_next || IsKeyPressed(KEY_RIGHT)) {
+                g_app.menu_focus = (g_app.menu_focus + 1) % 5;
+                g_app.kb_nav_active = true;
+                g_app.audio.play(SfxId::UiClick, 0.24f);
+            } else if (tab_prev || IsKeyPressed(KEY_LEFT)) {
+                g_app.menu_focus = (g_app.menu_focus + 4) % 5;
+                g_app.kb_nav_active = true;
+                g_app.audio.play(SfxId::UiClick, 0.24f);
+            } else if (IsKeyPressed(KEY_DOWN)) {
+                static constexpr std::array<int, 5> DOWN_MAP = {2, 4, 0, 0, 1};
+                g_app.menu_focus = DOWN_MAP[static_cast<std::size_t>(g_app.menu_focus)];
+                g_app.kb_nav_active = true;
+                g_app.audio.play(SfxId::UiClick, 0.24f);
+            } else if (IsKeyPressed(KEY_UP)) {
+                static constexpr std::array<int, 5> UP_MAP = {2, 4, 0, 1, 1};
+                g_app.menu_focus = UP_MAP[static_cast<std::size_t>(g_app.menu_focus)];
+                g_app.kb_nav_active = true;
+                g_app.audio.play(SfxId::UiClick, 0.24f);
+            }
+        }
+
+        int menu_action = -1;
         if (any_pointer_pressed && !skip_consumed) {
             const Vector2 ptr = touch_pressed ? GetTouchPosition(0) : GetMousePosition();
             const Vector2 pv = screen_to_virtual(ptr, dest);
             if (point_in_rect(pv, start_button_rect())) {
-                start_clicked = true;
+                menu_action = 0;
             } else if (point_in_rect(pv, shop_button_rect())) {
-                shop_clicked = true;
+                menu_action = 1;
             } else if (point_in_rect(pv, auto_revive_button_rect())) {
-                auto_revive_clicked = true;
+                menu_action = 2;
             } else if (point_in_rect(pv, auto_nitro_button_rect())) {
-                auto_nitro_clicked = true;
+                menu_action = 3;
             } else if (point_in_rect(pv, settings_button_rect())) {
-                settings_clicked = true;
+                menu_action = 4;
             }
+        } else if (key_activate && !skip_consumed && !g_app.wheel_active) {
+            menu_action = g_app.kb_nav_active ? g_app.menu_focus : 0;
         }
-        if (auto_revive_clicked) {
+
+        if (menu_action == 2) {
             g_app.game.profile.auto_buy_revive = !g_app.game.profile.auto_buy_revive;
             save_profile(SAVE_PATH, g_app.game.profile);
             g_app.audio.play(SfxId::UiClick, 0.32f);
-        } else if (auto_nitro_clicked) {
+        } else if (menu_action == 3) {
             g_app.game.profile.auto_buy_nitro = !g_app.game.profile.auto_buy_nitro;
             save_profile(SAVE_PATH, g_app.game.profile);
             g_app.audio.play(SfxId::UiClick, 0.32f);
-        } else if (settings_clicked) {
+        } else if (menu_action == 4) {
             g_app.audio.play(SfxId::UiClick, 0.32f);
             g_app.settings_reset_confirm = false;
+            g_app.settings_focus = 0;
             if (g_app.wheel_active) {
                 g_app.wheel_active = false;
                 g_app.wheel_finished = true;
@@ -2370,8 +2495,9 @@ void update_and_draw_frame() {
             g_app.settings_return_phase = g_app.game.phase;
             g_app.game.phase = GamePhase::Settings;
             SetExitKey(KEY_NULL);
-        } else if (shop_clicked) {
+        } else if (menu_action == 1) {
             g_app.audio.play(SfxId::UiClick, 0.32f);
+            g_app.shop_focus = 0;
             if (g_app.wheel_active) {
                 g_app.wheel_active = false;
                 g_app.wheel_finished = true;
@@ -2380,7 +2506,7 @@ void update_and_draw_frame() {
             g_app.shop_return_phase = g_app.game.phase;
             g_app.game.phase = GamePhase::Shop;
             SetExitKey(KEY_NULL);
-        } else if (start_clicked || (key_start_pressed && !skip_consumed && !g_app.wheel_active)) {
+        } else if (menu_action == 0) {
             const std::int64_t money_before = g_app.game.profile.money;
             start_run(g_app.game);
             if (g_app.game.profile.money != money_before ||
@@ -2449,6 +2575,7 @@ void update_and_draw_frame() {
         } else if (ev.car_broken) {
             save_profile(SAVE_PATH, g_app.game.profile);
             g_app.audio.play(SfxId::CarBroken, 0.76f);
+            g_app.menu_focus = 0;
             g_app.wheel_active = true;
             g_app.wheel_finished = false;
             g_app.wheel_elapsed = 0.0f;
@@ -2501,6 +2628,29 @@ void update_and_draw_frame() {
     cam.rotation = 0.0f;
     cam.zoom = dest.width / VIRTUAL_W;
 
+    // Compute hover/keyboard-focus states after input handling so highlights stay in sync.
+    const bool in_menu = (g_app.game.phase == GamePhase::SaloonStart || g_app.game.phase == GamePhase::Broken);
+    const bool in_shop = (g_app.game.phase == GamePhase::Shop);
+    const int menu_kb = (in_menu && g_app.kb_nav_active) ? g_app.menu_focus : -1;
+    const int shop_kb = (in_shop && g_app.kb_nav_active) ? g_app.shop_focus : -1;
+    const int settings_kb = (g_app.game.phase == GamePhase::Settings && g_app.kb_nav_active) ? g_app.settings_focus : -1;
+
+    const bool start_hovered = in_menu && (point_in_rect(hover_v, start_button_rect()) || menu_kb == 0);
+    const bool shop_hovered = in_menu && (point_in_rect(hover_v, shop_button_rect()) || menu_kb == 1);
+    const bool auto_revive_hovered = in_menu && (point_in_rect(hover_v, auto_revive_button_rect()) || menu_kb == 2);
+    const bool auto_nitro_hovered = in_menu && (point_in_rect(hover_v, auto_nitro_button_rect()) || menu_kb == 3);
+    const bool settings_hovered = in_menu && (point_in_rect(hover_v, settings_button_rect()) || menu_kb == 4);
+
+    const bool buy_hovered = in_shop && (point_in_rect(hover_v, buy_button_rect()) || shop_kb == 0);
+    const bool jump_buy_hovered = in_shop && (point_in_rect(hover_v, jump_buy_button_rect()) || shop_kb == 1);
+    const bool armor_buy_hovered = in_shop && (point_in_rect(hover_v, armor_buy_button_rect()) || shop_kb == 2);
+    const bool engine_buy_hovered = in_shop && (point_in_rect(hover_v, engine_buy_button_rect()) || shop_kb == 3);
+    const bool revive_buy_hovered = in_shop && (point_in_rect(hover_v, revive_buy_button_rect()) || shop_kb == 4);
+    const bool nitro_buy_hovered = in_shop && (point_in_rect(hover_v, nitro_buy_button_rect()) || shop_kb == 5);
+    const bool shop_auto_revive_hovered = in_shop && (point_in_rect(hover_v, shop_auto_revive_button_rect()) || shop_kb == 6);
+    const bool shop_auto_nitro_hovered = in_shop && (point_in_rect(hover_v, shop_auto_nitro_button_rect()) || shop_kb == 7);
+    const bool back_hovered = in_shop && (point_in_rect(hover_v, back_button_rect()) || shop_kb == 8);
+
     BeginDrawing();
     ClearBackground(Color{10, 6, 18, 255});
     BeginScissorMode(static_cast<int>(dest.x), static_cast<int>(dest.y),
@@ -2529,7 +2679,7 @@ void update_and_draw_frame() {
         } else if (g_app.game.phase == GamePhase::AgePrompt) {
             draw_age_prompt_overlay(g_app.age_input, hover_v);
         } else if (g_app.game.phase == GamePhase::Settings) {
-            draw_settings_overlay(g_app.game, hover_v);
+            draw_settings_overlay(g_app.game, hover_v, settings_kb);
         } else if (g_app.game.phase == GamePhase::SaloonStart) {
             draw_saloon_overlay(g_app.game, start_hovered, shop_hovered,
                                 auto_revive_hovered, auto_nitro_hovered, settings_hovered);
