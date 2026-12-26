@@ -1,0 +1,18 @@
+# Compiled binaries
+aerohop2060.exe
+aerohop2060
+test_game.exe
+test_game
+*.o
+
+# Build outputs
+build/
+web/
+
+# Local offline save data
+save.dat
+save.dat.tmp
+
+# Editor folders
+.vscode/
+.idea/
